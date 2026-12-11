@@ -106,9 +106,9 @@ async def run_check(
 
     # 可数事实（文件名、字数）不交给模型：代码直接算，覆盖模型的判定
     facts = collect_facts(submission_name, submission_text)
-    for item_id, computed in precheck(rubric.items, facts).items():
+    for item_id, computed in precheck(rubric.items, facts, submission_text).items():
         evidence[item_id] = computed
-    deterministic = len(precheck(rubric.items, facts))
+    deterministic = len(precheck(rubric.items, facts, submission_text))
     logger.info("确定性前置检查覆盖 %d 条（文件名/字数）", deterministic)
 
     pairs = [(item, evidence[item.id]) for item in rubric.items]
