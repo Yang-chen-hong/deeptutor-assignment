@@ -96,6 +96,7 @@ def match_gold(predicted: list[dict], gold: list[dict]) -> dict[str, dict]:
         if pred["item_id"] in mapping:
             continue
         desc = normalize(pred.get("desc", ""))
+        quote = normalize(pred.get("source_quote", ""))
         for index, item in enumerate(gold):
             if index in used:
                 continue
@@ -104,15 +105,52 @@ def match_gold(predicted: list[dict], gold: list[dict]) -> dict[str, dict]:
                 mapping[pred["item_id"]] = item
                 used.add(index)
                 break
+            if any(normalize(token) and normalize(token) in quote for token in keywords):
+                mapping[pred["item_id"]] = item
+                used.add(index)
+                break
+
+    # 第三层：字符二元组重叠度（中文要求改写后整串匹配会失败，用 Dice 兜底）
+    for pred in predicted:
+        if pred["item_id"] in mapping:
+            continue
+        pred_text = normalize(pred.get("desc", "")) + normalize(pred.get("source_quote", ""))
+        best_index, best_score = None, 0.0
+        for index, item in enumerate(gold):
+            if index in used:
+                continue
+            score = _dice(pred_text, normalize(item.get("key", "")))
+            if score > best_score:
+                best_index, best_score = index, score
+        if best_index is not None and best_score >= 0.45:
+            mapping[pred["item_id"]] = gold[best_index]
+            used.add(best_index)
 
     return mapping
+
+
+def _bigrams(text: str) -> set[str]:
+    return {text[i : i + 2] for i in range(len(text) - 1)}
+
+
+def _dice(left: str, right: str) -> float:
+    """Dice 系数：2|A∩B| / (|A|+|B|)。用于衡量两段中文的用词重叠。"""
+    a, b = _bigrams(left), _bigrams(right)
+    if not a or not b:
+        return 0.0
+    return 2 * len(a & b) / (len(a) + len(b))
 
 
 def evaluate(case_dir: pathlib.Path, run: dict) -> CaseMetrics:
     case_id = case_dir.name
     gold = json.loads((case_dir / "gold.json").read_text(encoding="utf-8"))
     submission = (case_dir / "submission.md").read_text(encoding="utf-8")
-    normalized_submission = normalize(submission)
+    # 与 pipeline 保持一致：系统看到的是「文件信息行 + 正文」，
+    # 引文校验必须用同一份上下文，否则文件信息行里的引文会被误判为幻觉。
+    submission_name = gold.get("submission_name", "submission.md")
+    chars = len(re.sub(r"\s+", "", submission))
+    context = f"【提交文件信息】文件名：{submission_name}；正文约 {chars} 字\n\n{submission}"
+    normalized_submission = normalize(context)
 
     predicted = run.get("rows") or []
     metrics = CaseMetrics(case_id=case_id, gold_total=len(gold["items"]), predicted_total=len(predicted))

@@ -106,7 +106,18 @@ python evals/compute_metrics.py ^
 | `learning/scheduler.py::SpacedRepetitionScheduler.schedule_review` 入参 | ⚠️ 需确认 | 读该方法签名（需 `RepetitionState` 还是 `LearningProgress`） |
 | `capabilities/ask_questions` 最小调用入口 | ⚠️ 需确认 | 它是 `TurnCapability`，需确认能否脱离对话回合直接驱动 |
 
+## 实测结果（deepseek-chat，3 个 case / 24 条要求）
+
+| run | Recall | Miss_mandatory | Agreement | kappa | Hallucination |
+|---|---|---|---|---|---|
+| baseline（单段 prompt） | 100.0% | 0.0% | 66.7% | 0.519 | 0.0%* |
+| two-stage（本扩展） | 100.0% | 0.0% | **79.2%** | **0.690** | 0.0% |
+
+\* baseline 不产出引文，其幻觉率不可比。详细分析与剩余错判见 `docs/03-实验结果.md`。
+
 ## 与基座的关系（一句话）
 
 基座判"答案对不对"，本扩展判"作业达不达标"——输入从标准答案变成要求文档，
 输出从对错变成逐条覆盖度与可定位证据，其余全部复用基座。
+
+改动清单与验证步骤见 `docs/04-集成说明.md`；实测数据见 `docs/03-实验结果.md`。

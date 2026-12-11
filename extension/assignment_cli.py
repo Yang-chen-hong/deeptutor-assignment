@@ -20,26 +20,61 @@ import sys
 from typing import Any
 
 from deeptutor.assignment import DocumentParseError, parse_document, run_check
+from deeptutor.assignment.baseline import run_baseline
+from deeptutor.assignment.pipeline import CheckResult
+from deeptutor.assignment.report import render_markdown
 
 logger = logging.getLogger(__name__)
 
 
-async def run_one(requirement_path: pathlib.Path, submission_path: pathlib.Path) -> dict[str, Any]:
-    """跑一个 case，返回可写入 run_*.json 的结构。"""
+async def run_one(
+    requirement_path: pathlib.Path,
+    submission_path: pathlib.Path,
+    *,
+    mode: str = "two-stage",
+) -> dict[str, Any]:
+    """跑一个 case，返回可写入 run_*.json 的结构。
+
+    mode="two-stage"（默认）走 抽取 → 定位 → 判定 三段；
+    mode="baseline" 只做一次"要求 + 稿件 → 判定"的调用，用作对照。
+    """
     requirement_text = parse_document(requirement_path)
     submission_text = parse_document(submission_path)
-    result = await run_check(
-        requirement_text,
-        submission_text,
-        submission_name=submission_path.name,
-        assignment_id=requirement_path.parent.name,
-    )
+    case_id = requirement_path.parent.name
+
+    # case 目录里如果有 gold.json，用它记录的"提交时的文件名"。
+    # 评测目录里的文件叫 submission.md，但真实提交时文件名是「学号_姓名_课设报告.docx」，
+    # 命名类要求要按后者判，否则一定会误判。
+    submission_name = _gold_submission_name(requirement_path.parent) or submission_path.name
+
+    if mode == "baseline":
+        report, dropped = await run_baseline(
+            requirement_text,
+            submission_text,
+            submission_name=submission_name,
+            assignment_id=case_id,
+        )
+        result = CheckResult(
+            report=report, markdown=render_markdown(report), rubric=report.rubric,
+            dropped_items=dropped,
+        )
+    else:
+        result = await run_check(
+            requirement_text,
+            submission_text,
+            submission_name=submission_name,
+            assignment_id=case_id,
+        )
+
     payload = result.to_dict()
-    payload["case_id"] = requirement_path.parent.name
+    payload["case_id"] = case_id
+    payload["mode"] = mode
     return payload
 
 
-async def run_case_dir(case_dir: pathlib.Path, limit: int | None = None) -> list[dict[str, Any]]:
+async def run_case_dir(
+    case_dir: pathlib.Path, limit: int | None = None, *, mode: str = "two-stage"
+) -> list[dict[str, Any]]:
     """遍历 `case_dir/*/requirement.* + submission.*`。"""
     runs: list[dict[str, Any]] = []
     cases = sorted(path for path in case_dir.iterdir() if path.is_dir())
@@ -53,7 +88,7 @@ async def run_case_dir(case_dir: pathlib.Path, limit: int | None = None) -> list
             logger.warning("跳过 %s：缺少 requirement 或 submission", case.name)
             continue
         try:
-            payload = await run_one(requirement, submission)
+            payload = await run_one(requirement, submission, mode=mode)
         except (DocumentParseError, RuntimeError) as exc:
             logger.error("%s 失败：%s", case.name, exc)
             runs.append({"case_id": case.name, "error": str(exc), "rows": []})
@@ -71,6 +106,19 @@ def _find(case_dir: pathlib.Path, prefix: str) -> pathlib.Path | None:
     return None
 
 
+def _gold_submission_name(case_dir: pathlib.Path) -> str | None:
+    """从 gold.json 取"提交时的文件名"（评测目录里的文件名叫 submission.md，不是真实文件名）。"""
+    gold_path = case_dir / "gold.json"
+    if not gold_path.exists():
+        return None
+    try:
+        data = json.loads(gold_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return None
+    name = str(data.get("submission_name") or "").strip()
+    return name or None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="作业要求检查 CLI")
     parser.add_argument("--case-dir", help="包含多个 case 子目录的目录")
@@ -79,6 +127,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", help="结果写入的 json 路径")
     parser.add_argument("--print", action="store_true", help="打印报告正文")
     parser.add_argument("--limit", type=int, default=None, help="只跑前 N 个 case")
+    parser.add_argument(
+        "--mode",
+        choices=("two-stage", "baseline"),
+        default="two-stage",
+        help="two-stage=抽取/定位/判定三段式；baseline=单段 prompt 对照",
+    )
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args(argv)
 
@@ -88,11 +142,17 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     if args.case_dir:
-        runs = asyncio.run(run_case_dir(pathlib.Path(args.case_dir), limit=args.limit))
+        runs = asyncio.run(
+            run_case_dir(pathlib.Path(args.case_dir), limit=args.limit, mode=args.mode)
+        )
     elif args.requirement and args.submission:
         runs = [
             asyncio.run(
-                run_one(pathlib.Path(args.requirement), pathlib.Path(args.submission))
+                run_one(
+                    pathlib.Path(args.requirement),
+                    pathlib.Path(args.submission),
+                    mode=args.mode,
+                )
             )
         ]
     else:

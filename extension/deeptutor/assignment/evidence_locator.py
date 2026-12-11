@@ -13,7 +13,7 @@ import logging
 import re
 from typing import Any
 
-from deeptutor.services.llm import complete
+from .llm import call_llm
 
 from .schemas import Coverage, Evidence, RubricItem
 
@@ -29,7 +29,9 @@ SYSTEM_PROMPT = """你是作业稿件的证据定位器。给定若干条检查�
    - "partial"：只写了一半（例如要求"含实验原理与公式推导"，稿件只有原理没有推导）
    - "none"：完全找不到
 4. 一条要求只给一条最有代表性的证据；不要列多个候选。
-5. 只输出 JSON，不要解释、不要 Markdown 代码块。"""
+5. 稿件开头的【提交文件信息】行里有文件名和正文字数：涉及"文件命名""字数/篇幅"的要求，
+   证据直接引用这一行（例如"文件名：202530224014_杨陈宏_课设报告.docx"），不要因为正文里没有就判 none。
+6. 只输出 JSON，不要解释、不要 Markdown 代码块。"""
 
 LOCATE_PROMPT_TEMPLATE = """请为下列每条要求定位证据。
 
@@ -116,7 +118,7 @@ async def _locate_chunk(
     last_error = ""
 
     for attempt in range(max_retries + 1):
-        raw = await complete(prompt, system_prompt=SYSTEM_PROMPT)
+        raw = await call_llm(prompt, system_prompt=SYSTEM_PROMPT)
         payload = _loads_json(raw)
         if payload is None or not isinstance(payload.get("evidence"), list):
             last_error = "输出不是含 evidence 数组的 JSON"

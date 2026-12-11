@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .evidence_locator import locate_evidence
+from .format_checks import collect_facts, precheck
 from .judge import judge_items
 from .report import render_markdown
 from .requirement_extractor import extract_requirement
@@ -95,9 +96,20 @@ async def run_check(
     rubric, dropped = await extract_requirement(requirement_text)
     logger.info("抽取完成：%d 条要求，deadline=%r", len(rubric.items), rubric.deadline)
 
-    evidence = await locate_evidence(rubric.items, submission_text)
+    # 文件名与字数不在正文里，但"命名规范""不少于 N 字"这类要求要靠它们判断。
+    # 作为元信息拼在正文前面：定位与引文校验都用这份 context，引文仍然可核对。
+    document_context = _with_metadata(submission_text, submission_name)
+
+    evidence = await locate_evidence(rubric.items, document_context)
     located = sum(1 for item in evidence.values() if item.coverage.value != "none")
     logger.info("定位完成：%d/%d 条找到证据", located, len(evidence))
+
+    # 可数事实（文件名、字数）不交给模型：代码直接算，覆盖模型的判定
+    facts = collect_facts(submission_name, submission_text)
+    for item_id, computed in precheck(rubric.items, facts).items():
+        evidence[item_id] = computed
+    deterministic = len(precheck(rubric.items, facts))
+    logger.info("确定性前置检查覆盖 %d 条（文件名/字数）", deterministic)
 
     pairs = [(item, evidence[item.id]) for item in rubric.items]
     judgements = await judge_items(pairs)
@@ -122,6 +134,18 @@ async def run_check(
         judgements=judgements,
         dropped_items=dropped,
     )
+
+
+def _with_metadata(submission_text: str, submission_name: str) -> str:
+    """把文件名与字数作为元信息拼进正文。
+
+    为什么需要：像"文件命名为 学号_姓名_报告.docx""正文不少于 2000 字"这类要求，
+    依据不在正文段落里，只在文件名和字数量上。不告诉模型，它只能瞎猜——
+    实测中这类条目是错判的主要来源。
+    """
+    chars = len(re.sub(r"\s+", "", submission_text))
+    header = f"【提交文件信息】文件名：{submission_name}；正文约 {chars} 字"
+    return f"{header}\n\n{submission_text}"
 
 
 def parse_document(path: str | pathlib.Path) -> str:

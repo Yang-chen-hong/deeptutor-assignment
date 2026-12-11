@@ -1,4 +1,4 @@
-"""生成 evals 的 3 个示例 case（可重复运行，覆盖：故意缺失 / 格式违规 / 完全合规）。
+﻿"""生成 evals 的 3 个示例 case（可重复运行，覆盖：故意缺失 / 格式违规 / 完全合规）。
 
 用法：
     python evals/build_cases.py
@@ -156,11 +156,11 @@ CASES = {
         "submission_name": "202530224014_杨陈宏_课设报告.docx",
         "gold": {
             "case_id": "case-03-compliant",
-            "description": "完全合规：四个章节齐全、参考文献 3 篇、文件名规范（字数按 2000 字标准仍略少，标部分达标）",
+            "description": "完全合规：四个章节齐全、参考文献 3 篇、文件名规范（正文字数不足 2000，按 50% 阈值判缺失）",
             "items": [
                 {"item_id": "R1", "key": "文件命名为学号_姓名_课设报告", "verdict": "达标", "mandatory": True},
-                {"item_id": "R2", "key": "正文不少于2000字", "verdict": "部分达标", "mandatory": True},
-                {"item_id": "R3", "key": "提交源代码压缩包与README", "verdict": "不适用", "mandatory": True},
+                {"item_id": "R2", "key": "正文不少于2000字", "verdict": "缺失", "mandatory": True},
+                {"item_id": "R3", "key": "提交源代码压缩包与README", "verdict": "缺失", "mandatory": True},
                 {"item_id": "R4", "key": "需求分析", "verdict": "达标", "mandatory": True},
                 {"item_id": "R5", "key": "数据库设计", "verdict": "达标", "mandatory": True},
                 {"item_id": "R6", "key": "系统实现", "verdict": "达标", "mandatory": True},

@@ -1,4 +1,4 @@
-"""学习闭环：检查结果 → 薄弱知识点 → 记忆写入 → 补练出题 → 1/3/7 天复习队列。
+﻿"""学习闭环：检查结果 → 薄弱知识点 → 记忆写入 → 补练出题 → 1/3/7 天复习队列。
 
 与基座的对接点（均已在仓库中定位，标注了确认状态）：
 - 复习调度：`deeptutor/learning/scheduler.py::SpacedRepetitionScheduler`
@@ -21,7 +21,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Sequence
 
-from deeptutor.services.llm import complete
+from .llm import call_llm
 
 from .schemas import CheckReport, ReportRow, Verdict
 
@@ -255,7 +255,7 @@ async def generate_practice(
     block = "\n".join(
         f"- 知识点：{wp.knowledge_point}（薄弱原因：{wp.reason}）" for wp in weak_points[:limit]
     )
-    raw = await complete(
+    raw = await call_llm(
         QUIZ_USER_TEMPLATE.format(limit=limit, weak_block=block),
         system_prompt=QUIZ_SYSTEM_PROMPT,
     )

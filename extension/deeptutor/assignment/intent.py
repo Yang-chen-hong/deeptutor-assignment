@@ -1,4 +1,4 @@
-"""入口意图分类：assignment_check / reminder / general_chat。
+﻿"""入口意图分类：assignment_check / reminder / general_chat。
 
 为什么需要它：作业检查要读文档、跑三次模型、还要用户确认，成本远高于闲聊。
 误触发一次检查的代价（等待 + token + 打断）远大于漏触发（用户再问一次），
@@ -13,7 +13,7 @@ import re
 from enum import Enum
 from typing import Any
 
-from deeptutor.services.llm import complete
+from .llm import call_llm
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +68,7 @@ async def classify(user_input: str, *, has_files: bool = False) -> Intent:
         return Intent.general_chat
 
     try:
-        raw = await complete(
+        raw = await call_llm(
             USER_PROMPT_TEMPLATE.format(user_input=text[:2000], has_files="是" if has_files else "否"),
             system_prompt=SYSTEM_PROMPT,
         )

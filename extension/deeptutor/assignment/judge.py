@@ -1,4 +1,4 @@
-"""第二段：逐条判定（judge）。
+﻿"""第二段：逐条判定（judge）。
 
 约束：只拿「条目 + 第一段证据」，不拿稿件全文。
 理由：把全文喂进来，模型会绕开证据、用常识补判——这正是幻觉的主要来源。
@@ -11,7 +11,7 @@ import logging
 import re
 from typing import Any
 
-from deeptutor.services.llm import complete
+from .llm import call_llm
 
 from .schemas import Coverage, Evidence, Judgement, RubricItem, Verdict
 
@@ -104,7 +104,7 @@ async def _judge_one(
     )
 
     for attempt in range(max_retries + 1):
-        raw = await complete(prompt, system_prompt=SYSTEM_PROMPT)
+        raw = await call_llm(prompt, system_prompt=SYSTEM_PROMPT)
         payload = _loads_json(raw)
         judgement = _parse_judgement(payload, item) if payload else None
         if judgement is not None:

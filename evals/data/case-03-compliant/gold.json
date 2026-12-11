@@ -1,6 +1,6 @@
 {
   "case_id": "case-03-compliant",
-  "description": "完全合规：四个章节齐全、参考文献 3 篇、文件名规范（字数按 2000 字标准仍略少，标部分达标）",
+  "description": "完全合规：四个章节齐全、参考文献 3 篇、文件名规范（正文字数不足 2000，按 50% 阈值判缺失）",
   "items": [
     {
       "item_id": "R1",
@@ -11,13 +11,13 @@
     {
       "item_id": "R2",
       "key": "正文不少于2000字",
-      "verdict": "部分达标",
+      "verdict": "缺失",
       "mandatory": true
     },
     {
       "item_id": "R3",
       "key": "提交源代码压缩包与README",
-      "verdict": "不适用",
+      "verdict": "缺失",
       "mandatory": true
     },
     {

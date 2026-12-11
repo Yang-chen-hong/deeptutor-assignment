@@ -14,7 +14,7 @@ import logging
 import re
 from typing import Any
 
-from deeptutor.services.llm import complete
+from .llm import call_llm
 
 from .schemas import Rubric, RubricItem, parse_rubric
 
@@ -27,7 +27,8 @@ SYSTEM_PROMPT = """你是课程作业要求的结构化解析器。你的唯一�
 2. 如果某条要求你只能"概括"而找不到对应原文，就不要输出这一条。宁可少输出，也不要编造。
 3. 只抽要求文档里明确写出的内容；不要根据学科常识补充"一般来说还要有…"。
 4. deadline 只填要求文档里出现的提交截止日期；没写就留空字符串。
-5. 只输出一个 JSON 对象，不要输出解释、不要用 Markdown 代码块包裹。
+5. 截止日期只填进 deadline 字段，不要把「xx 日前提交」单独作为一条 item——它不是对稿件内容的要求。
+6. 只输出一个 JSON 对象，不要输出解释、不要用 Markdown 代码块包裹。
 
 字段含义：
 - type：format=格式/排版/文件类型，content=内容/论点/方法，quantity=数量/字数/页数，cite=引用/参考文献，other=其他
@@ -99,7 +100,7 @@ async def extract_requirement(
     last_error = ""
 
     for attempt in range(max_retries + 1):
-        raw = await complete(prompt, system_prompt=SYSTEM_PROMPT)
+        raw = await call_llm(prompt, system_prompt=SYSTEM_PROMPT)
         payload = _loads_json(raw)
         if payload is None:
             last_error = "输出不是合法 JSON"
