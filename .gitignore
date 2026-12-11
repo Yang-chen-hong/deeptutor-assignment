@@ -1,0 +1,5 @@
+﻿__pycache__/
+*.pyc
+evals/out/*.json
+!evals/out/.gitkeep
+.smoke/
