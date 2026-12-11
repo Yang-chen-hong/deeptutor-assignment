@@ -1,4 +1,4 @@
-﻿"""学习闭环：检查结果 → 薄弱知识点 → 记忆写入 → 补练出题 → 1/3/7 天复习队列。
+"""学习闭环：检查结果 → 薄弱知识点 → 记忆写入 → 补练出题 → 1/3/7 天复习队列。
 
 与基座的对接点（均已在仓库中定位，标注了确认状态）：
 - 复习调度：`deeptutor/learning/scheduler.py::SpacedRepetitionScheduler`
@@ -96,7 +96,11 @@ async def run_learning_loop(
         logger.info("没有薄弱项，跳过补练")
         return result
 
-    backend = await write_weak_points(weak_points, user_id=user_id, partner_id=partner_id)
+    backend = "none"
+    try:
+        backend = await write_weak_points(weak_points, user_id=user_id, partner_id=partner_id)
+    except Exception as exc:  # noqa: BLE001 - 记忆写不进去不能阻断补练
+        logger.warning("薄弱项写入失败（不影响出题）：%s", exc)
     result.memory_backend = backend
 
     try:
@@ -194,14 +198,21 @@ def _write_via_partner_memory(weak_points: Sequence[WeakPoint], *, partner_id: s
 
 
 def _local_store_path(user_id: str) -> pathlib.Path:
-    """本地兜底存储：放在基座 workspace 下，随用户隔离。"""
+    """本地兜底存储。
+
+    优先写基座 workspace；拿不到（没装基座/无权限）就写系统临时目录——
+    演示环境里 home 目录常常不可写，直接抛异常会让整个闭环失败。
+    """
+    root: pathlib.Path
     try:
         from deeptutor.multi_user.paths import get_admin_path_service
 
-        root = get_admin_path_service().workspace_root
-    except Exception:  # noqa: BLE001 - 无基座环境时退回临时目录
-        root = pathlib.Path.home() / ".deeptutor"
-    path = pathlib.Path(root) / STORE_DIR_NAME / user_id
+        root = pathlib.Path(get_admin_path_service().workspace_root)
+    except Exception:  # noqa: BLE001 - 无基座环境
+        import tempfile
+
+        root = pathlib.Path(tempfile.gettempdir()) / "deeptutor_assignment_state"
+    path = root / STORE_DIR_NAME / user_id
     path.mkdir(parents=True, exist_ok=True)
     return path / "weak_points.json"
 

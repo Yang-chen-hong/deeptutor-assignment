@@ -23,16 +23,48 @@ ENV_MODEL = "DEEPTUTOR_ASSIGNMENT_MODEL"
 
 
 def _override() -> dict[str, str]:
-    """收集覆盖参数；没配齐就返回空字典，走基座默认。"""
-    api_key = os.environ.get(ENV_API_KEY) or ""
-    base_url = os.environ.get(ENV_BASE_URL) or ""
-    model = os.environ.get(ENV_MODEL) or ""
+    """收集覆盖参数。
+
+    顺序：DEEPTUTOR_ASSIGNMENT_* > DEEPSEEK_* > 项目根 .env 里的 DEEPSEEK_*。
+    都没有时返回空字典——在 DeepTutor 宿主里会走基座的 complete；
+    在 precheck 宿主里没有基座，此时会抛"未配置模型"的明确错误。
+    """
+    api_key = os.environ.get(ENV_API_KEY) or os.environ.get("DEEPSEEK_API_KEY") or ""
+    base_url = os.environ.get(ENV_BASE_URL) or os.environ.get("DEEPSEEK_BASE_URL") or ""
+    model = os.environ.get(ENV_MODEL) or os.environ.get("DEEPSEEK_MODEL") or ""
+
+    if not api_key or not base_url:
+        file_values = _read_dotenv()
+        api_key = api_key or file_values.get("DEEPSEEK_API_KEY", "")
+        base_url = base_url or file_values.get("DEEPSEEK_BASE_URL", "")
+        model = model or file_values.get("DEEPSEEK_MODEL", "")
+
     if not api_key or not base_url:
         return {}
     payload = {"api_key": api_key, "base_url": base_url}
     if model:
         payload["model"] = model
     return payload
+
+
+def _read_dotenv() -> dict[str, str]:
+    """读项目根的 .env（只认 DEEPSEEK_* 三个键），避免依赖 python-dotenv。"""
+    import pathlib
+
+    for parent in pathlib.Path(__file__).resolve().parents:
+        candidate = parent / ".env"
+        if not candidate.exists():
+            continue
+        values: dict[str, str] = {}
+        for line in candidate.read_text(encoding="utf-8", errors="ignore").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            values[key.strip()] = value.strip().strip('"').strip("'")
+        if values:
+            return values
+    return {}
 
 
 async def call_llm(prompt: str, system_prompt: str, *, max_retries: int = 2) -> str:
@@ -58,7 +90,13 @@ async def call_llm(prompt: str, system_prompt: str, *, max_retries: int = 2) -> 
     if override:
         return await _complete_direct(prompt, system_prompt, override, max_retries=max_retries)
 
-    from deeptutor.services.llm import complete
+    try:
+        from deeptutor.services.llm import complete  # type: ignore[import-not-found]
+    except ImportError as exc:
+        raise RuntimeError(
+            "未配置模型：请设置 DEEPTUTOR_ASSIGNMENT_API_KEY/BASE_URL，"
+            "或在项目根 .env 里配置 DEEPSEEK_API_KEY/BASE_URL"
+        ) from exc
 
     try:
         return await complete(prompt, system_prompt=system_prompt, max_retries=max_retries)
@@ -79,11 +117,17 @@ async def _complete_direct(
     except ImportError as exc:
         raise RuntimeError("覆盖模式需要 openai SDK；或去掉 DEEPTUTOR_ASSIGNMENT_* 走基座") from exc
 
+    import httpx
+
+    # trust_env=False：不读系统代理。实测机器上配了 HTTP(S)_PROXY 时，
+    # 直连请求会被代理转走并返回 Connection error，而 base_url 明明是可达的。
+    http_client = httpx.AsyncClient(trust_env=False, timeout=120.0)
     client = AsyncOpenAI(
         api_key=override["api_key"],
         base_url=override["base_url"],
         timeout=120.0,
         max_retries=max_retries,
+        http_client=http_client,
     )
     model = override.get("model") or "deepseek-chat"
     last_error: Exception | None = None
