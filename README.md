@@ -106,14 +106,17 @@ python evals/compute_metrics.py ^
 | `learning/scheduler.py::SpacedRepetitionScheduler.schedule_review` 入参 | ⚠️ 需确认 | 读该方法签名（需 `RepetitionState` 还是 `LearningProgress`） |
 | `capabilities/ask_questions` 最小调用入口 | ⚠️ 需确认 | 它是 `TurnCapability`，需确认能否脱离对话回合直接驱动 |
 
-## 实测结果（deepseek-chat，3 个 case / 24 条要求）
+## 实测结果（deepseek-chat）
 
-| run | Recall | Miss_mandatory | Agreement | kappa | Hallucination |
-|---|---|---|---|---|---|
-| baseline（单段 prompt） | 100.0% | 0.0% | 66.7% | 0.519 | 0.0%* |
-| two-stage（本扩展） | 100.0% | 0.0% | **79.2%** | **0.690** | 0.0% |
+| 数据集 | run | Recall | Miss_mandatory | Agreement | kappa | Hallucination |
+|---|---|---|---|---|---|---|
+| v1（3 份，数据库课设） | baseline | 100.0% | 0.0% | 66.7% | 0.519 | 0.0%* |
+| v1（3 份） | two-stage | 100.0% | 0.0% | **79.2%** | **0.690** | 0.0% |
+| v2（12 份，12 个专业） | baseline | 82.8% | 5.2% | 61.5% | 0.415 | 0.0%* |
+| v2（12 份） | **two-stage** | **86.2%** | **2.6%** | **73.0%** | **0.553** | 0.0% |
 
-\* baseline 不产出引文，其幻觉率不可比。详细分析与剩余错判见 `docs/03-实验结果.md`。
+\* baseline 不产出引文，其幻觉率不可比。两组数据的结构与逐 case 分析见
+`docs/03-实验结果.md` 与 `docs/05-构造集v2评测.md`。
 
 ## 与基座的关系（一句话）
 

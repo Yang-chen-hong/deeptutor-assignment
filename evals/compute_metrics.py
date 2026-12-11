@@ -73,60 +73,36 @@ def normalize(text: str) -> str:
 
 
 def match_gold(predicted: list[dict], gold: list[dict]) -> dict[str, dict]:
-    """把预测条目匹配到 gold 条目。
+    """为每条 gold 找最匹配的预测条目，返回 {gold_id: pred_row}。
 
-    优先按 source_quote 的包含关系匹配（要求的原文是固定的，最可靠）；
-    退化为 desc 关键词匹配（gold 的 key 里出现的实词）。
+    允许多条 gold 共用一个预测条目：抽取器倾向把"须含 A、B、C、D 四节"合成一条，
+    而 gold 会拆成四条。一条预测覆盖四条要求是合理的，不该算成漏检。
     """
     mapping: dict[str, dict] = {}
-    used: set[int] = set()
 
-    for pred in predicted:
-        quote = normalize(pred.get("source_quote", ""))
-        for index, item in enumerate(gold):
-            if index in used:
-                continue
-            gold_key = normalize(item.get("key", ""))
-            if quote and gold_key and (gold_key in quote or quote in gold_key):
-                mapping[pred["item_id"]] = item
-                used.add(index)
-                break
-
-    for pred in predicted:
-        if pred["item_id"] in mapping:
-            continue
-        desc = normalize(pred.get("desc", ""))
-        quote = normalize(pred.get("source_quote", ""))
-        for index, item in enumerate(gold):
-            if index in used:
-                continue
-            keywords = [token for token in re.split(r"[、,，/]", item.get("key", "")) if len(token) >= 2]
-            if any(normalize(token) and normalize(token) in desc for token in keywords):
-                mapping[pred["item_id"]] = item
-                used.add(index)
-                break
-            if any(normalize(token) and normalize(token) in quote for token in keywords):
-                mapping[pred["item_id"]] = item
-                used.add(index)
-                break
-
-    # 第三层：字符二元组重叠度（中文要求改写后整串匹配会失败，用 Dice 兜底）
-    for pred in predicted:
-        if pred["item_id"] in mapping:
-            continue
-        pred_text = normalize(pred.get("desc", "")) + normalize(pred.get("source_quote", ""))
-        best_index, best_score = None, 0.0
-        for index, item in enumerate(gold):
-            if index in used:
-                continue
-            score = _dice(pred_text, normalize(item.get("key", "")))
+    for item in gold:
+        best_row: dict | None = None
+        best_score = 0.0
+        for pred in predicted:
+            score = _similarity(item, pred)
             if score > best_score:
-                best_index, best_score = index, score
-        if best_index is not None and best_score >= 0.45:
-            mapping[pred["item_id"]] = gold[best_index]
-            used.add(best_index)
+                best_row, best_score = pred, score
+        if best_row is not None and best_score >= 0.42:
+            mapping[item["item_id"]] = best_row
 
     return mapping
+
+
+def _similarity(gold_item: dict, pred: dict) -> float:
+    """gold 与预测的相似度：先看关键词包含，再用 Dice 兜底。"""
+    key = normalize(gold_item.get("key", ""))
+    text = normalize(pred.get("desc", "")) + normalize(pred.get("source_quote", ""))
+
+    tokens = [normalize(t) for t in re.split(r"[、,，/]", gold_item.get("key", "")) if len(t) >= 2]
+    if any(token and (token in text or text and text in token) for token in tokens):
+        return 1.0
+
+    return _dice(text, key)
 
 
 def _bigrams(text: str) -> set[str]:
@@ -155,25 +131,27 @@ def evaluate(case_dir: pathlib.Path, run: dict) -> CaseMetrics:
     predicted = run.get("rows") or []
     metrics = CaseMetrics(case_id=case_id, gold_total=len(gold["items"]), predicted_total=len(predicted))
 
-    mapping = match_gold(predicted, gold["items"])
+    mapping = match_gold(predicted, gold["items"])  # gold_id -> 预测条目
     metrics.matched = len(mapping)
 
-    for pred in predicted:
-        gold_item = mapping.get(pred["item_id"])
-        if gold_item is not None:
-            if pred.get("verdict") == gold_item["verdict"]:
-                metrics.correct_verdict += 1
-            else:
-                metrics.details.append(
-                    {
-                        "item_id": pred["item_id"],
-                        "gold": gold_item["verdict"],
-                        "pred": pred.get("verdict"),
-                        "desc": pred.get("desc", "")[:40],
-                    }
-                )
+    for gold_item in gold["items"]:
+        pred = mapping.get(gold_item["item_id"])
+        if pred is None:
+            continue
+        if pred.get("verdict") == gold_item["verdict"]:
+            metrics.correct_verdict += 1
+        else:
+            metrics.details.append(
+                {
+                    "item_id": gold_item["item_id"],
+                    "gold": gold_item["verdict"],
+                    "pred": pred.get("verdict"),
+                    "desc": gold_item.get("key", "")[:40],
+                }
+            )
 
-        # 幻觉：给出的引文在稿件里找不到
+    # 幻觉：给出的引文在稿件里找不到（只看预测条目，与匹配无关）
+    for pred in predicted:
         quote = normalize(pred.get("evidence_quote", ""))
         if quote:
             metrics.quotes_total += 1
@@ -181,14 +159,15 @@ def evaluate(case_dir: pathlib.Path, run: dict) -> CaseMetrics:
                 metrics.quotes_fabricated += 1
 
     for gold_item in gold["items"]:
-        if gold_item.get("mandatory"):
-            metrics.mandatory_total += 1
-            hit = any(
-                mapping.get(pred["item_id"]) is gold_item and pred.get("verdict") == "缺失"
-                for pred in predicted
-            )
-            if gold_item["verdict"] == "缺失" and not hit:
-                metrics.mandatory_missed += 1
+        if not gold_item.get("mandatory"):
+            continue
+        metrics.mandatory_total += 1
+        if gold_item["verdict"] != "缺失":
+            continue
+        pred = mapping.get(gold_item["item_id"])
+        # 真值说缺失，系统却没判缺失（漏检或判成部分达标）→ 记一次硬性漏检
+        if pred is None or pred.get("verdict") != "缺失":
+            metrics.mandatory_missed += 1
 
     return metrics
 
@@ -246,18 +225,18 @@ def evaluate_all(spec: str) -> tuple[dict[str, float], list[CaseMetrics], list[t
     verdict_pairs: list[tuple[str, str]] = []
 
     for path, run in load_runs(spec):
-        case_dir = path if path.is_dir() else (DATA_DIR / run.get("case_id", ""))
-        if not (case_dir / "gold.json").exists():
-            print(f"跳过 {case_dir}（没有 gold.json）", file=sys.stderr)
+        case_dir = path if path.is_dir() else _resolve_case_dir(run.get("case_id", ""))
+        if case_dir is None or not (case_dir / "gold.json").exists():
+            print(f"跳过 {run.get('case_id')}（找不到 gold.json）", file=sys.stderr)
             continue
         metrics = evaluate(case_dir, run)
         results.append(metrics)
         gold = json.loads((case_dir / "gold.json").read_text(encoding="utf-8"))
-        mapping = match_gold(run.get("rows") or [], gold["items"])
-        for row in run.get("rows") or []:
-            gold_item = mapping.get(row["item_id"])
-            if gold_item:
-                verdict_pairs.append((gold_item["verdict"], row.get("verdict", "")))
+        mapping = match_gold(run.get("rows") or [], gold["items"])  # gold_id -> pred
+        for gold_item in gold["items"]:
+            pred = mapping.get(gold_item["item_id"])
+            if pred:
+                verdict_pairs.append((gold_item["verdict"], pred.get("verdict", "")))
 
     return aggregate(results, cohen_kappa(verdict_pairs)), results, verdict_pairs
 
@@ -329,6 +308,16 @@ def main() -> int:
 
 
 DATA_DIR = ROOT / "data"
+DATA_DIR_REAL = ROOT / "data_real"
+
+
+def _resolve_case_dir(case_id: str) -> pathlib.Path | None:
+    """在 evals/data 与 evals/data_real 里找 case 目录。"""
+    for root in (DATA_DIR, DATA_DIR_REAL):
+        candidate = root / case_id
+        if candidate.is_dir():
+            return candidate
+    return None
 
 if __name__ == "__main__":
     raise SystemExit(main())

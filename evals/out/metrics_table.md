@@ -1,4 +1,4 @@
 | run | cases | Recall | Miss_mandatory | Agreement | kappa | Hallucination |
 |---|---|---|---|---|---|---|
-| baseline | 3 | 100.0% | 0.0% | 66.7% | 0.519 | 0.0% |
-| improved | 3 | 100.0% | 0.0% | 79.2% | 0.690 | 0.0% |
+| baseline | 12 | 82.8% | 5.2% | 61.5% | 0.415 | 0.0% |
+| improved | 12 | 86.2% | 2.6% | 73.0% | 0.553 | 0.0% |
