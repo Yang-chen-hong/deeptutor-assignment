@@ -72,6 +72,15 @@ python evals/compute_metrics.py --baseline evals/out/run_baseline.json \
 汉语言文学、数学、英语、物理、化学、经济、机械、医学、教育、新闻。
 换成真实作业时目录结构不变，只需替换 `requirement.md` / `submission.md` / `gold.json`。
 
+## 判定细则与自校验
+
+- `判定细则.md`：四类判定的可执行定义（数量阈值、拆分规则、不适用条件）；
+- `label_policy.py`：用细则校验 gold 里可机械判定的部分（整篇字数、文件名含学号）。
+
+```bash
+python evals/label_policy.py --data evals/data --data evals/data_real
+```
+
 ## 评测协议（三条约定，影响所有指标）
 
 1. **条目粒度**：一条要求含多个可独立判断的要素时必须拆开。抽取器 prompt 已写入该规则；
