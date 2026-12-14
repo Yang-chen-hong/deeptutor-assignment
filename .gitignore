@@ -3,3 +3,4 @@
 evals/out/*.json
 !evals/out/.gitkeep
 .smoke/
+docs/user_deck/
